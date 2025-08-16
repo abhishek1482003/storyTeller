@@ -1,100 +1,76 @@
-// Gemini AI service for story generation
-const GEMINI_API_KEY = 'AIzaSyB9KSN5Tsn-wZua99GtnxnjCstAITw3L-U';
-const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent';
+// AI service for story generation - Server-side API calls
+// All API keys are stored securely on the server
 
-const generateStoryTextWithGemini = async (prompt) => {
+// Server-side story generation (secure)
+const generateStoryTextWithServer = async (prompt) => {
   try {
-    const response = await fetch(`${GEMINI_API_URL}?key=${GEMINI_API_KEY}`, {
+    console.log('Generating story via server API...');
+    
+    const response = await fetch('/api/generate-story', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        contents: [{
-          parts: [{
-            text: `You are a children's book author. Create a 5-page story based on this prompt: "${prompt}". 
-            
-            Requirements:
-            - Create exactly 5 pages with detailed content
-            - Each page should have 3-4 sentences suitable for children aged 3-8
-            - Maintain consistent characters throughout the story
-            - Make it engaging, educational, and magical
-            - Use simple, clear language with descriptive details
-            - Include dialogue and action to make the story come alive
-            
-            Format your response as 5 separate paragraphs, each representing one page of the story.
-            Make each page substantial and engaging.`
-          }]
-        }],
-        generationConfig: {
-          temperature: 0.9,
-          topK: 40,
-          topP: 0.95,
-          maxOutputTokens: 1500,
-        }
-      })
+      body: JSON.stringify({ prompt })
     });
 
     if (!response.ok) {
-      throw new Error(`Gemini API error: ${response.status}`);
+      const errorData = await response.json().catch(() => ({}));
+      console.error('Server API error:', response.status, errorData);
+      throw new Error(errorData.error || `Server error: ${response.status}`);
     }
 
     const data = await response.json();
-    
-    if (!data.candidates || !data.candidates[0] || !data.candidates[0].content) {
-      throw new Error('Invalid response from Gemini API');
-    }
-
-    const storyText = data.candidates[0].content.parts[0].text;
-    
-    // Better parsing of the story into pages
-    let pages = [];
-    
-    // Try different splitting methods
-    if (storyText.includes('\n\n')) {
-      pages = storyText.split('\n\n').filter(page => page.trim());
-    } else if (storyText.includes('\n')) {
-      pages = storyText.split('\n').filter(page => page.trim());
-    } else {
-      // If no clear separation, split by sentences and group them
-      const sentences = storyText.split(/[.!?]+/).filter(s => s.trim().length > 10);
-      const sentencesPerPage = Math.ceil(sentences.length / 5);
-      
-      for (let i = 0; i < 5; i++) {
-        const start = i * sentencesPerPage;
-        const end = Math.min(start + sentencesPerPage, sentences.length);
-        const pageSentences = sentences.slice(start, end);
-        pages.push(pageSentences.join('. ') + '.');
-      }
-    }
-    
-    // Ensure we have exactly 5 pages
-    while (pages.length < 5) {
-      pages.push("The story continues with more magical adventures and wonderful discoveries that will amaze everyone who reads it.");
-    }
-    
-    // Trim to exactly 5 pages
-    pages = pages.slice(0, 5);
-    
-    // Ensure each page has substantial content
-    pages = pages.map(page => {
-      if (page.length < 50) {
-        return page + " The adventure grows more exciting with each turn of the page.";
-      }
-      return page;
-    });
-
-    return pages;
+    console.log('Story generated successfully:', data.pages.length, 'pages');
+    return data.pages;
 
   } catch (error) {
-    console.error('Error calling Gemini API:', error);
-    // Fallback to mock data if API fails
+    console.error('Error calling server API:', error);
+    // Fallback to mock data if server fails
     return generateFallbackStory(prompt);
   }
 };
 
+// Server-side image generation (secure)
+const generateImageWithServer = async (prompt) => {
+  try {
+    console.log('Generating image via server API:', prompt.substring(0, 50) + '...');
+    
+    const response = await fetch('/api/generate-image', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ prompt })
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      console.error('Image generation error:', response.status, errorData);
+      
+      if (response.status === 429) {
+        throw new Error('Rate limit exceeded. Please try again in a moment.');
+      } else if (response.status === 403) {
+        throw new Error('Image generation service unavailable.');
+      } else {
+        throw new Error(errorData.error || 'Image generation failed');
+      }
+    }
+
+    const data = await response.json();
+    const imageUrl = `data:${data.mimeType || 'image/png'};base64,${data.base64Image}`;
+    console.log('Image generated successfully');
+    return imageUrl;
+
+  } catch (error) {
+    console.error('Error generating image:', error);
+    // Fallback to placeholder image
+    return generatePlaceholderImage(prompt);
+  }
+};
+
 const generateFallbackStory = (prompt) => {
-  // Fallback story templates if Gemini API fails
+  // Fallback story templates if server API fails
   const storyTemplates = {
     adventure: [
       "Once upon a time, there was a brave little mouse named Max who lived in a cozy hole under an old oak tree. Max loved to explore and discover new things, and every day he would venture out to see what exciting adventures awaited him in the big world beyond his home.",
@@ -142,59 +118,29 @@ const generateFallbackStory = (prompt) => {
 };
 
 const generateImagePrompt = (pageText, pageNumber) => {
-  // Generate image prompts based on the story text
-  // In a real implementation, this would be more sophisticated
+  // Generate detailed image prompts based on the story text
+  // Extract key elements from the text for better image generation
   
-  const imagePrompts = [
-    "A cute little mouse in a magical garden with colorful flowers, children's book illustration style, warm colors",
-    "A tiny golden door in a garden setting, magical atmosphere, children's book illustration",
-    "Talking flowers in a magical garden, vibrant colors, whimsical children's book style",
-    "A mouse and sunflower in a garden, friendship theme, bright and cheerful illustration",
-    "A happy mouse surrounded by magical garden friends, celebration scene, children's book art"
-  ];
+  const words = pageText.toLowerCase().split(' ');
+  const characters = words.filter(word => 
+    ['mouse', 'cat', 'dog', 'rabbit', 'fox', 'bear', 'dragon', 'robot', 'girl', 'boy', 'child', 'children'].includes(word)
+  );
+  const actions = words.filter(word => 
+    ['jumping', 'running', 'flying', 'dancing', 'singing', 'playing', 'exploring', 'discovering', 'helping'].includes(word)
+  );
+  const settings = words.filter(word => 
+    ['garden', 'forest', 'house', 'school', 'playground', 'library', 'magical', 'colorful', 'bright'].includes(word)
+  );
 
-  return imagePrompts[pageNumber] || "Children's book illustration, magical story scene, warm colors";
+  const character = characters[0] || 'friendly animal';
+  const action = actions[0] || 'having fun';
+  const setting = settings[0] || 'magical place';
+
+  return `Children's book illustration: ${character} ${action} in a ${setting}. Watercolor style, soft edges, bright colors, simple background, age-appropriate for children 3-8, high contrast, clear characters, magical atmosphere`;
 };
 
-const generateImageWithGemini = async (prompt) => {
-  try {
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-pro-vision:generateContent?key=${GEMINI_API_KEY}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: [{
-            text: `Generate a children's book illustration for this scene: "${prompt}". 
-            The image should be colorful, engaging, and suitable for children aged 3-8. 
-            Use a whimsical, storybook art style with warm colors.`
-          }]
-        }]
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error(`Gemini image generation error: ${response.status}`);
-    }
-
-    const data = await response.json();
-    
-    // Note: Gemini Pro Vision doesn't generate images, it analyzes them
-    // For actual image generation, you'd need to use a different service
-    // For now, we'll use placeholder images with better prompts
-    
-    return generateMockImageUrl(prompt);
-    
-  } catch (error) {
-    console.error('Error generating image with Gemini:', error);
-    return generateMockImageUrl(prompt);
-  }
-};
-
-const generateMockImageUrl = (prompt) => {
-  // Enhanced mock image URLs with better placeholders
-  // In a real implementation, you would use DALL-E, Stable Diffusion, or similar
+const generatePlaceholderImage = (prompt) => {
+  // Enhanced placeholder images with better visual appeal
   const colors = ['667eea', '28a745', 'ffc107', 'dc3545', '6f42c1', 'fd7e14', '20c997'];
   const randomColor = colors[Math.floor(Math.random() * colors.length)];
   
@@ -203,26 +149,38 @@ const generateMockImageUrl = (prompt) => {
   return `https://via.placeholder.com/400x300/${randomColor}/ffffff?text=${promptWords}`;
 };
 
+// Main story generation function
 export const generateStory = async (prompt) => {
   try {
-    // Generate story text using Gemini AI
-    const storyTexts = await generateStoryTextWithGemini(prompt);
+    console.log('Starting story generation for prompt:', prompt);
+    
+    // Generate story text using server API
+    const storyTexts = await generateStoryTextWithServer(prompt);
     
     // Create story title from prompt
     const title = prompt.split(' ').slice(0, 6).join(' ') + '...';
 
     // Generate pages with text and images
-    const pages = storyTexts.map((text, index) => {
-      const imagePrompt = generateImagePrompt(text, index);
-      const imageUrl = generateMockImageUrl(imagePrompt);
+    const pages = [];
+    
+    for (let i = 0; i < storyTexts.length; i++) {
+      const text = storyTexts[i];
+      const imagePrompt = generateImagePrompt(text, i);
       
-      return {
+      // Generate image for each page
+      const imageUrl = await generateImageWithServer(imagePrompt);
+      
+      pages.push({
         text,
         imageUrl,
         imagePrompt
-      };
-    });
+      });
+      
+      console.log(`Generated page ${i + 1}/${storyTexts.length}`);
+    }
 
+    console.log('Story generation completed successfully');
+    
     return {
       title,
       prompt,
@@ -232,55 +190,33 @@ export const generateStory = async (prompt) => {
 
   } catch (error) {
     console.error('Error generating story:', error);
-    throw new Error('Failed to generate story');
+    throw new Error('Failed to generate story: ' + error.message);
   }
 };
 
-// Real AI integration example (commented out for demo)
-/*
-export const generateStoryWithRealAI = async (prompt) => {
-  try {
-    // Example with OpenAI API
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.REACT_APP_OPENAI_API_KEY}`
-      },
-      body: JSON.stringify({
-        model: 'gpt-4',
-        messages: [
-          {
-            role: 'system',
-            content: 'You are a children\'s book author. Create a 5-page story based on the user\'s prompt. Each page should have 2-3 sentences suitable for children aged 3-8.'
-          },
-          {
-            role: 'user',
-            content: prompt
-          }
-        ],
-        max_tokens: 1000
-      })
+// Utility function to preload images for PDF generation
+export const preloadImages = async (story) => {
+  const imagePromises = story.pages.map((page, index) => {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        console.log(`Image ${index + 1} loaded successfully`);
+        resolve(img);
+      };
+      img.onerror = () => {
+        console.warn(`Failed to load image ${index + 1}, using placeholder`);
+        resolve(null);
+      };
+      img.src = page.imageUrl;
     });
+  });
 
-    const data = await response.json();
-    const storyText = data.choices[0].message.content;
-    
-    // Parse the story into pages
-    const pages = storyText.split('\n\n').map(pageText => ({
-      text: pageText.trim(),
-      imageUrl: generateMockImageUrl(pageText)
-    }));
-
-    return {
-      title: prompt.split(' ').slice(0, 6).join(' ') + '...',
-      prompt,
-      pages
-    };
-
+  try {
+    await Promise.all(imagePromises);
+    console.log('All images preloaded successfully');
+    return true;
   } catch (error) {
-    console.error('Error with real AI:', error);
-    throw error;
+    console.error('Error preloading images:', error);
+    return false;
   }
 };
-*/

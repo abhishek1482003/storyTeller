@@ -5,6 +5,27 @@ class PDFGenerator {
   static async generatePDF(story) {
     try {
       console.log('Starting PDF generation for story:', story.title);
+      
+      // Wait for all images to load before generating PDF
+      console.log('Preloading images for PDF...');
+      const imagePromises = story.pages.map((page, index) => {
+        return new Promise((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            console.log(`Image ${index + 1} loaded for PDF`);
+            resolve(img);
+          };
+          img.onerror = () => {
+            console.warn(`Failed to load image ${index + 1} for PDF`);
+            resolve(null);
+          };
+          img.src = page.imageUrl;
+        });
+      });
+
+      await Promise.all(imagePromises);
+      console.log('All images preloaded for PDF generation');
+      
       const pdf = new jsPDF('p', 'mm', 'a4');
       const pageWidth = pdf.internal.pageSize.getWidth();
       const pageHeight = pdf.internal.pageSize.getHeight();
